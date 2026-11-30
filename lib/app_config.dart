@@ -2,8 +2,8 @@ class AppConfig {
   static const bool useMockApi = true;
   static const String baseUrl = 'https://your-backend.com/api';
 
-  static const Duration sendInterval = Duration(minutes: 2);
-  static const Duration gpsCheckInterval = Duration(minutes: 1);
+  static const Duration sendInterval = Duration(seconds: 10);
+  static const Duration gpsCheckInterval = Duration(seconds: 10);
 }
 
 class Keys {

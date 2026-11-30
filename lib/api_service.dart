@@ -8,10 +8,13 @@ import 'app_config.dart';
 
 class ApiService {
   static bool _syncing = false;
+  static bool _connStarted = false;
   static StreamSubscription<List<ConnectivityResult>>? _connSub;
 
   /// নেটওয়ার্ক এলে জমে থাকা check-in/check-out ও location অটো পাঠাবে
   static void startConnectivitySync() {
+    if (_connStarted) return;
+    _connStarted = true;
     _connSub?.cancel();
     _connSub = Connectivity().onConnectivityChanged.listen((results) async {
       final hasNetwork = results.any((r) => r != ConnectivityResult.none);

@@ -8,11 +8,23 @@ import 'background_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeBackgroundService();
-  ApiService.startConnectivitySync();
-  await AttendanceService.resumeIfCheckedIn();
-  await ApiService.syncAllPending();
   runApp(const MyApp());
+  unawaited(_initAfterLaunch());
+}
+
+Future<void> _initAfterLaunch() async {
+  try {
+    await initializeBackgroundService().timeout(const Duration(seconds: 5));
+    ApiService.startConnectivitySync();
+    await AttendanceService.resumeIfCheckedIn().timeout(
+      const Duration(seconds: 5),
+    );
+    unawaited(
+      ApiService.syncAllPending().timeout(const Duration(seconds: 10)),
+    );
+  } catch (e) {
+    debugPrint('Startup init error: $e');
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -36,29 +48,46 @@ class AttendanceScreen extends StatefulWidget {
   State<AttendanceScreen> createState() => _AttendanceScreenState();
 }
 
-class _AttendanceScreenState extends State<AttendanceScreen> {
+class _AttendanceScreenState extends State<AttendanceScreen>
+    with WidgetsBindingObserver {
   bool _checkedIn = false;
   bool _loading = false;
   int _pendingCount = 0;
   double? _lat;
   double? _lng;
   DateTime? _lastSent;
-  Timer? _refreshTimer;
+  Timer? _uiTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadState();
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 5),
+    _uiTimer = Timer.periodic(
+      const Duration(seconds: 10),
           (_) => _loadState(),
     );
   }
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
+    _uiTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadState();
+    }
+  }
+
+  String _intervalLabel(Duration d) {
+    if (d.inSeconds < 60) {
+      return '${d.inSeconds} সেকেন্ড';
+    }
+    return '${d.inMinutes} মিনিট';
   }
 
   Future<void> _loadState() async {
@@ -128,7 +157,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             if (_checkedIn)
               Text(
                 'Location active until check-out\n'
-                    '(প্রতি ${AppConfig.sendInterval.inMinutes} মিনিট পর পর পাঠানো হয়)',
+                    '(প্রতি ${_intervalLabel(AppConfig.sendInterval)} পর পর পাঠানো হয়)',
                 textAlign: TextAlign.center,
               ),
             const SizedBox(height: 12),

@@ -1,3 +1,4 @@
+import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,26 +32,27 @@ class AttendanceService {
     return null;
   }
 
-  static Future<Position> _currentPosition() {
-    return Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 30),
-      ),
-    );
+  static Future<Position?> _currentPosition() async {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+    } catch (_) {
+      return Geolocator.getLastKnownPosition();
+    }
   }
 
   static Future<String?> checkIn() async {
     final permissionError = await _ensurePermissions();
     if (permissionError != null) return permissionError;
 
-    Position pos;
-    try {
-      pos = await _currentPosition();
-    } catch (e) {
+    final pos = await _currentPosition();
+    if (pos == null) {
       return 'Location পাওয়া যায়নি। খোলা জায়গায় গিয়ে আবার চেষ্টা করুন।';
     }
-
 
     await ApiService.checkIn(pos.latitude, pos.longitude);
 
@@ -66,15 +68,17 @@ class AttendanceService {
 
   static Future<String?> checkOut() async {
     final prefs = await SharedPreferences.getInstance();
-    double lat;
-    double lng;
-    try {
-      final pos = await _currentPosition();
+    await prefs.reload();
+
+    double lat = prefs.getDouble(Keys.lastLat) ?? 0;
+    double lng = prefs.getDouble(Keys.lastLng) ?? 0;
+
+    final pos = await _currentPosition();
+    if (pos != null) {
       lat = pos.latitude;
       lng = pos.longitude;
-    } catch (e) {
-      lat = prefs.getDouble(Keys.lastLat) ?? 0;
-      lng = prefs.getDouble(Keys.lastLng) ?? 0;
+      await prefs.setDouble(Keys.lastLat, lat);
+      await prefs.setDouble(Keys.lastLng, lng);
     }
 
     await ApiService.checkOut(lat, lng);
@@ -85,9 +89,13 @@ class AttendanceService {
 
   static Future<bool> resumeIfCheckedIn() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final checkedIn = prefs.getBool(Keys.isCheckedIn) ?? false;
     if (checkedIn) {
-      await startTracking();
+      final running = await FlutterBackgroundService().isRunning();
+      if (!running) {
+        await startTracking();
+      }
     }
     return checkedIn;
   }
