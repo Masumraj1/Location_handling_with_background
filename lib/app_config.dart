@@ -12,5 +12,6 @@ class Keys {
   static const String lastSentAt = 'last_sent_at';
   static const String lastLat = 'last_lat';
   static const String lastLng = 'last_lng';
-  static const String pendingQueue = 'pending_queue';
+  static const String pendingLocations = 'pending_locations';
+  static const String pendingActions = 'pending_actions';
 }

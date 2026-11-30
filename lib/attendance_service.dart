@@ -2,7 +2,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
-import 'App_config.dart';
+import 'app_config.dart';
 import 'background_service.dart';
 
 class AttendanceService {
@@ -26,7 +26,6 @@ class AttendanceService {
     }
 
     await Permission.notification.request();
-
     await Permission.ignoreBatteryOptimizations.request();
 
     return null;
@@ -52,10 +51,8 @@ class AttendanceService {
       return 'Location পাওয়া যায়নি। খোলা জায়গায় গিয়ে আবার চেষ্টা করুন।';
     }
 
-    final ok = await ApiService.checkIn(pos.latitude, pos.longitude);
-    if (!ok) {
-      return 'Check-in সার্ভারে পাঠানো যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।';
-    }
+
+    await ApiService.checkIn(pos.latitude, pos.longitude);
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(Keys.isCheckedIn, true);
@@ -80,10 +77,7 @@ class AttendanceService {
       lng = prefs.getDouble(Keys.lastLng) ?? 0;
     }
 
-    final ok = await ApiService.checkOut(lat, lng);
-    if (!ok) {
-      return 'Check-out সার্ভারে পাঠানো যায়নি। আবার চেষ্টা করুন।';
-    }
+    await ApiService.checkOut(lat, lng);
     await prefs.setBool(Keys.isCheckedIn, false);
     stopTracking();
     return null;

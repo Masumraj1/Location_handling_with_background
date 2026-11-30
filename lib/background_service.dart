@@ -6,12 +6,11 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
-import 'App_config.dart';
+import 'app_config.dart';
 
 const String _channelId = 'wagebook_location';
 const int _notificationId = 777;
 
-// ───────────────────────────────────────────────────────────
 Future<void> initializeBackgroundService() async {
   final service = FlutterBackgroundService();
 
@@ -33,8 +32,8 @@ Future<void> initializeBackgroundService() async {
 
   await notifications
       .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin
-      >()
+      AndroidFlutterLocalNotificationsPlugin
+  >()
       ?.createNotificationChannel(channel);
 
   await service.configure(
@@ -56,7 +55,6 @@ Future<void> initializeBackgroundService() async {
   );
 }
 
-// ───────────────────────────────────────────────────────────
 Future<void> startTracking() async {
   final service = FlutterBackgroundService();
   if (!await service.isRunning()) {
@@ -68,8 +66,6 @@ void stopTracking() {
   FlutterBackgroundService().invoke('stopService');
 }
 
-// ───────────────────────────────────────────────────────────
-// ───────────────────────────────────────────────────────────
 @pragma('vm:entry-point')
 Future<bool> onIosBackground(ServiceInstance service) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -77,14 +73,14 @@ Future<bool> onIosBackground(ServiceInstance service) async {
   return true;
 }
 
-// ───────────────────────────────────────────────────────────
-// ───────────────────────────────────────────────────────────
 @pragma('vm:entry-point')
 void onStart(ServiceInstance service) async {
   DartPluginRegistrant.ensureInitialized();
+  ApiService.startConnectivitySync();
 
   StreamSubscription<Position>? subscription;
   bool busy = false;
+
   service.on('stopService').listen((event) async {
     await subscription?.cancel();
     service.stopSelf();
@@ -99,62 +95,63 @@ void onStart(ServiceInstance service) async {
   subscription = Geolocator.getPositionStream(locationSettings: settings)
       .listen(
         (Position pos) async {
-          if (busy) return;
-          busy = true;
+      if (busy) return;
+      busy = true;
 
-          try {
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.reload();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
 
-            final checkedIn = prefs.getBool(Keys.isCheckedIn) ?? false;
-            if (!checkedIn) {
-              await subscription?.cancel();
-              service.stopSelf();
-              return;
-            }
+        final checkedIn = prefs.getBool(Keys.isCheckedIn) ?? false;
+        if (!checkedIn) {
+          await subscription?.cancel();
+          service.stopSelf();
+          return;
+        }
 
-            final lastSentMs = prefs.getInt(Keys.lastSentAt) ?? 0;
-            final elapsed = DateTime.now().millisecondsSinceEpoch - lastSentMs;
-            if (elapsed < AppConfig.sendInterval.inMilliseconds) {
-              return;
-            }
+        await prefs.setDouble(Keys.lastLat, pos.latitude);
+        await prefs.setDouble(Keys.lastLng, pos.longitude);
 
-            final ok = await ApiService.sendLocation(
-              pos.latitude,
-              pos.longitude,
-            );
+        final lastSentMs = prefs.getInt(Keys.lastSentAt) ?? 0;
+        final elapsed = DateTime.now().millisecondsSinceEpoch - lastSentMs;
+        if (elapsed < AppConfig.sendInterval.inMilliseconds) {
+          return;
+        }
 
-            if (ok) {
-              await prefs.setInt(
-                Keys.lastSentAt,
-                DateTime.now().millisecondsSinceEpoch,
-              );
-            }
-            await prefs.setDouble(Keys.lastLat, pos.latitude);
-            await prefs.setDouble(Keys.lastLng, pos.longitude);
+        final ok = await ApiService.sendLocation(
+          pos.latitude,
+          pos.longitude,
+        );
 
-            if (service is AndroidServiceInstance) {
-              final t = DateTime.now();
-              final hh = t.hour.toString().padLeft(2, '0');
-              final mm = t.minute.toString().padLeft(2, '0');
-              service.setForegroundNotificationInfo(
-                title: 'WageBook – Checked in',
-                content: ok
-                    ? 'Location পাঠানো হয়েছে: $hh:$mm'
-                    : 'পাঠানো যায়নি, পরে আবার চেষ্টা হবে ($hh:$mm)',
-              );
-            }
+        if (ok) {
+          await prefs.setInt(
+            Keys.lastSentAt,
+            DateTime.now().millisecondsSinceEpoch,
+          );
+        }
 
-            debugPrint(
-              '📍 Location sent=$ok: ${pos.latitude}, ${pos.longitude}',
-            );
-          } catch (e) {
-            debugPrint('Background error: $e');
-          } finally {
-            busy = false;
-          }
-        },
-        onError: (e) => debugPrint('Location stream error: $e'),
-        cancelOnError: false,
-      );
+        if (service is AndroidServiceInstance) {
+          final t = DateTime.now();
+          final hh = t.hour.toString().padLeft(2, '0');
+          final mm = t.minute.toString().padLeft(2, '0');
+          service.setForegroundNotificationInfo(
+            title: 'WageBook – Checked in',
+            content: ok
+                ? 'Location পাঠানো হয়েছে: $hh:$mm'
+                : 'অফলাইন কিউতে সেভ হয়েছে ($hh:$mm)',
+          );
+        }
+
+        debugPrint(
+          '📍 Location synced=$ok: ${pos.latitude}, ${pos.longitude}',
+        );
+      } catch (e) {
+        debugPrint('Background error: $e');
+      } finally {
+        busy = false;
+      }
+    },
+    onError: (e) => debugPrint('Location stream error: $e'),
+    cancelOnError: false,
+  );
 }
